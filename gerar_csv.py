@@ -26,8 +26,11 @@ ARQUIVO_CLUBS = os.path.join(DIRETORIO_SCRIPT, "clubs.csv")
 ARQUIVO_PLAYERS = os.path.join(DIRETORIO_SCRIPT, "players.csv")
 ARQUIVO_SKIPPED = os.path.join(DIRETORIO_SCRIPT, "skipped.csv")
 
-CAMPEONATOS_ACEITOS = {"SERIEA", "SERIEB"}
+# chave normalizada -> valor gravado no csv
+CAMPEONATOS_ACEITOS = {"SERIEA": "SERIE A", "SERIEB": "SERIE B"}
+
 INTERVALO_PROGRESSO = 10000
+LIMITE_CONTEUDO_SKIPPED = 2000
 
 # (cabecalho do csv, chave no jsonl)
 COLUNAS_CLUBS = [
@@ -55,9 +58,8 @@ COLUNAS_PLAYERS = [
     ("Número da Camisa", "shirt_number"),
 ]
 
-COLUNAS_SKIPPED = ["Linha", "Motivo", "Conteudo"]
+COLUNAS_SKIPPED = ["Linha do JSONL", "Motivo", "Detalhe", "Conteudo"]
 
-# Datas sao tratadas como texto sempre que possivel.
 CAMPOS_DATA = {"founding_date", "debut_date"}
 
 
@@ -88,13 +90,28 @@ def normalizar_campeonato(valor):
     return re.sub(r"[^A-Z0-9]", "", sem_acento.upper())
 
 
+def classificar_campeonato(valor):
+    """Devolve 'SERIE A' / 'SERIE B' ou vazio quando nao e uma serie aceita.
+
+    Usa endswith para aceitar prefixos do tipo 'Campeonato Brasileiro Serie A'.
+    """
+    normalizado = normalizar_campeonato(valor)
+    if not normalizado:
+        return ""
+    for chave, rotulo in CAMPEONATOS_ACEITOS.items():
+        if normalizado.endswith(chave):
+            return rotulo
+    return ""
+
+
 def normalizar_data(valor):
     """Devolve yyyy-MM-dd ou string vazia quando nao for uma data valida.
 
     Aceita separadores - e /, formato brasileiro dd/mm/yyyy, formato iso
     yyyy-mm-dd e datahora (com ou sem zona), da qual so a data e usada.
-    Ambiguidade: se o primeiro bloco tem 4 digitos assume yyyy-mm-dd, se o
-    ultimo bloco tem 4 digitos assume dd-mm-yyyy.
+    Ambiguidade: primeiro bloco com 4 digitos -> yyyy-mm-dd; ultimo bloco com
+    4 digitos -> dd-mm-yyyy, com fallback para mm-dd-yyyy quando o mes passa
+    de 12 e o dia cabe em mes (ex.: 12/25/2020).
     """
     bruto = texto(valor)
     if not bruto:
@@ -107,31 +124,32 @@ def normalizar_data(valor):
     if len(partes) != 3 or not all(p.isdigit() for p in partes):
         return ""
 
-    if len(partes[0]) == 4:
-        ano, mes, dia = partes
-    elif len(partes[2]) == 4:
-        dia, mes, ano = partes
-    else:
-        return ""
-
     try:
-        return date(int(ano), int(mes), int(dia)).isoformat()
+        if len(partes[0]) == 4:
+            candidatos = [(int(partes[0]), int(partes[1]), int(partes[2]))]
+        elif len(partes[2]) == 4:
+            dia, mes, ano = (int(p) for p in partes)
+            candidatos = [(ano, mes, dia)]
+            if mes > 12 and dia <= 12:
+                candidatos.append((ano, dia, mes))
+        else:
+            return ""
     except ValueError:
         return ""
 
+    for ano, mes, dia in candidatos:
+        try:
+            return date(ano, mes, dia).isoformat()
+        except ValueError:
+            continue
+    return ""
+
 
 def normalizar_cores(valor):
-    """Devolve as cores separadas por | (aceita lista, string unica ou dict)."""
-    if valor is None:
+    """Cores separadas por |. Se nao vier em lista, o campo fica vazio."""
+    if not isinstance(valor, list):
         return ""
-    if isinstance(valor, (list, tuple)):
-        itens = list(valor)
-    elif isinstance(valor, dict):
-        itens = list(valor.values())
-    else:
-        itens = [valor]
-
-    cores = [texto(item) for item in itens]
+    cores = [texto(item) for item in valor]
     return "|".join(cor for cor in cores if cor)
 
 
@@ -144,8 +162,8 @@ def como_lista_de_jogadores(valor):
         return [], False
     if isinstance(valor, dict):
         return [valor], False
-    if isinstance(valor, (list, tuple)):
-        return list(valor), False
+    if isinstance(valor, list):
+        return valor, False
     return [], True
 
 
@@ -186,7 +204,7 @@ def abrir_entrada(caminho):
 
 
 def novo_writer(caminho, cabecalho):
-    arquivo = open(caminho, "w", encoding="utf-8", newline="")
+    arquivo = open(caminho, "w", encoding="utf-8-sig", newline="")
     # QUOTE_MINIMAL + quotechar '"' + doublequote = escape no padrao RFC 4180
     writer = csv.writer(arquivo, delimiter=",", quotechar='"',
                         quoting=csv.QUOTE_MINIMAL, doublequote=True,
@@ -201,11 +219,17 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
     clubes_escritos = 0
     jogadores_escritos = 0
     motivos = {}
+    club_ids_vistos = set()
+    player_ids_vistos = set()
 
-    def registrar_skip(numero_linha, motivo, conteudo):
+    def registrar_skip(numero_linha, motivo, conteudo, detalhe=""):
+        # o motivo e sempre curto e fixo para agrupar no resumo;
+        # o texto variavel (mensagem de erro, id) vai em detalhe.
         motivos[motivo] = motivos.get(motivo, 0) + 1
         if writer_skipped is not None:
-            writer_skipped.writerow([numero_linha, motivo, conteudo])
+            if len(conteudo) > LIMITE_CONTEUDO_SKIPPED:
+                conteudo = conteudo[:LIMITE_CONTEUDO_SKIPPED] + "...[truncado]"
+            writer_skipped.writerow([numero_linha, motivo, detalhe, conteudo])
 
     for linha in entrada:
         total_linhas += 1
@@ -215,22 +239,24 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
         conteudo = linha.strip()
 
         if not conteudo:
-            registrar_skip(total_linhas, "linha vazia", "")
-            continue
+            continue  # linha vazia e ignorada silenciosamente
 
         try:
             clube = json.loads(conteudo)
         except Exception as erro:  # json invalido nao interrompe o processo
-            registrar_skip(total_linhas, "json invalido: {0}".format(erro), conteudo)
+            registrar_skip(total_linhas, "json invalido", conteudo, str(erro))
             continue
 
         try:
             if not isinstance(clube, dict):
-                registrar_skip(total_linhas, "linha nao e um objeto json", conteudo)
+                registrar_skip(total_linhas, "linha nao e um objeto json", conteudo,
+                               type(clube).__name__)
                 continue
 
-            if normalizar_campeonato(clube.get("championship")) not in CAMPEONATOS_ACEITOS:
-                registrar_skip(total_linhas, "championship invalido", conteudo)
+            campeonato = classificar_campeonato(clube.get("championship"))
+            if not campeonato:
+                registrar_skip(total_linhas, "championship invalido", conteudo,
+                               texto(clube.get("championship")))
                 continue
 
             club_id = texto(clube.get("club_id"))
@@ -238,38 +264,55 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
                 registrar_skip(total_linhas, "club_id ausente", conteudo)
                 continue
 
+            if club_id in club_ids_vistos:
+                registrar_skip(total_linhas, "club_id duplicado", conteudo, club_id)
+                continue
+            club_ids_vistos.add(club_id)
+
+            extra_clube = {"club_id": club_id, "championship": campeonato}
             writer_clubs.writerow(
-                [valor_da_coluna(clube, chave, {"club_id": club_id})
+                [valor_da_coluna(clube, chave, extra_clube)
                  for _, chave in COLUNAS_CLUBS]
             )
             clubes_escritos += 1
 
             jogadores, formato_inesperado = como_lista_de_jogadores(clube.get("players"))
             if formato_inesperado:
-                registrar_skip(total_linhas,
-                               "players em formato inesperado (clube escrito, "
-                               "jogadores ignorados)", conteudo)
+                registrar_skip(total_linhas, "players em formato inesperado",
+                               conteudo, "clube escrito, jogadores ignorados")
 
             for jogador in jogadores:
-                if not isinstance(jogador, dict):
-                    registrar_skip(total_linhas,
-                                   "jogador em formato inesperado (clube escrito)",
-                                   conteudo)
-                    continue
                 try:
+                    if not isinstance(jogador, dict):
+                        registrar_skip(total_linhas, "jogador em formato inesperado",
+                                       conteudo, texto(jogador)[:200])
+                        continue
+
+                    player_id = texto(jogador.get("player_id"))
+                    if not player_id:
+                        registrar_skip(total_linhas, "player_id ausente", conteudo,
+                                       "club_id={0}".format(club_id))
+                        continue
+
+                    if player_id in player_ids_vistos:
+                        registrar_skip(total_linhas, "player_id duplicado", conteudo,
+                                       player_id)
+                        continue
+                    player_ids_vistos.add(player_id)
+
                     writer_players.writerow(
-                        [valor_da_coluna(jogador, chave, {"club_id": club_id})
+                        [valor_da_coluna(jogador, chave,
+                                         {"club_id": club_id, "player_id": player_id})
                          for _, chave in COLUNAS_PLAYERS]
                     )
                     jogadores_escritos += 1
                 except Exception as erro:
-                    registrar_skip(total_linhas,
-                                   "erro ao escrever jogador: {0}".format(erro),
-                                   conteudo)
+                    registrar_skip(total_linhas, "erro inesperado no jogador",
+                                   conteudo, str(erro))
 
         except Exception as erro:  # rede de seguranca: nada derruba o loop
-            registrar_skip(total_linhas,
-                           "erro inesperado: {0}".format(erro), conteudo)
+            registrar_skip(total_linhas, "erro inesperado no clube", conteudo,
+                           str(erro))
             continue
 
     return total_linhas, clubes_escritos, jogadores_escritos, motivos
