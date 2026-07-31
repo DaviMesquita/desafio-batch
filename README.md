@@ -93,7 +93,8 @@ Os três arquivos são **sempre gravados no diretório do script**, com nomes fi
 | `players.csv` | sempre | Uma linha por jogador dos clubes aprovados. |
 | `skipped.csv` | somente com `--skipped` | Uma linha por registro descartado. |
 
-### Formato dos CSVs
+<details>
+<summary><b>Formato dos CSVs</b></summary>
 
 - Linha de cabeçalho na primeira linha.
 - Separador vírgula.
@@ -107,7 +108,10 @@ Exemplo de escape, um presidente cujo nome contém vírgula:
 CRU,Cruzeiro Esporte Clube,SERIE A,1921-01-02,Belo Horizonte,MG,Brasil,Mineirão,"Pedro Lourenço, Filho",Raposa,azul|branco
 ```
 
-### Colunas de clubs.csv
+</details>
+
+<details>
+<summary><b>Colunas de clubs.csv</b></summary>
 
 | Coluna | Campo no JSONL |
 |---|---|
@@ -123,7 +127,10 @@ CRU,Cruzeiro Esporte Clube,SERIE A,1921-01-02,Belo Horizonte,MG,Brasil,Mineirão
 | Apelido | `nickname` |
 | Cores | `colors` |
 
-### Colunas de players.csv
+</details>
+
+<details>
+<summary><b>Colunas de players.csv</b></summary>
 
 | Coluna | Campo no JSONL |
 |---|---|
@@ -136,7 +143,10 @@ CRU,Cruzeiro Esporte Clube,SERIE A,1921-01-02,Belo Horizonte,MG,Brasil,Mineirão
 | Posição | `position` |
 | Número da Camisa | `shirt_number` |
 
-### Colunas de skipped.csv
+</details>
+
+<details>
+<summary><b>Colunas de skipped.csv</b></summary>
 
 | Coluna | Conteúdo |
 |---|---|
@@ -144,9 +154,10 @@ CRU,Cruzeiro Esporte Clube,SERIE A,1921-01-02,Belo Horizonte,MG,Brasil,Mineirão
 | Motivo | Texto curto e fixo, usado para agrupar os contadores do resumo. |
 | Detalhe | Informação variável do caso: mensagem do parser JSON, valor do campo rejeitado, ou `club_id=X`. |
 
-A separação entre `Motivo` e `Detalhe` é intencional. Se a mensagem de erro do parser fosse concatenada ao motivo, cada linha corrompida geraria um motivo diferente - as mensagens do JSON incluem linha, coluna e posição do caractere - e o agrupamento do resumo perderia utilidade.
+</details>
 
-### Saída no terminal
+<details>
+<summary><b>Saída no terminal</b></summary>
 
 Durante o processamento, uma linha de progresso a cada 10.000 linhas lidas:
 
@@ -185,11 +196,14 @@ ATENÇÃO: os arquivos de saída estão INCOMPLETOS; os números acima
 referem-se apenas ao que foi processado até a interrupção.
 ```
 
+</details>
+
 ---
 
 ## 5. Regras de negócio
 
-### 5.1 Filtro de campeonato: somente Série A e Série B
+<details>
+<summary><b>5.1 Filtro de campeonato: somente Série A e Série B</b></summary>
 
 O campo `championship` chega escrito de formas inconsistentes, então é normalizado antes da comparação:
 
@@ -214,21 +228,33 @@ Clube descartado aqui **não entra em clubs.csv nem gera jogadores em players.cs
 
 Na coluna `Campeonato` do CSV é gravado o valor **padronizado**, sempre `SERIE A` ou `SERIE B`, e não o texto original da entrada.
 
-### 5.2 club_id é obrigatório
+</details>
+
+<details>
+<summary><b>5.2 club_id é obrigatório</b></summary>
 
 O `club_id` é a chave que liga um jogador ao seu clube. Sem ele não existe registro possível, portanto o clube inteiro é descartado - junto com os seus jogadores - e registrado com o motivo `club_id ausente`.
 
 Conta como ausência: a chave não existir na linha, o valor ser `null`, ou o valor ser uma string vazia. É o **único** campo que condena um clube.
 
-### 5.3 player_id é obrigatório para o jogador
+</details>
+
+<details>
+<summary><b>5.3 player_id é obrigatório para o jogador</b></summary>
 
 Mesma lógica, no nível do jogador: sem `player_id` o jogador não entra em players.csv, com o motivo `player_id ausente`. O clube continua sendo gravado normalmente em clubs.csv, e os demais jogadores da mesma lista também seguem normalmente.
 
-### 5.4 Clubes sem jogadores
+</details>
+
+<details>
+<summary><b>5.4 Clubes sem jogadores</b></summary>
 
 Um clube aprovado no filtro e com `club_id` válido **sempre entra em clubs.csv**, mesmo com `players` vazio, ausente ou `null`. Nesse caso ele simplesmente não gera nenhuma linha em players.csv.
 
-### 5.5 Datas
+</details>
+
+<details>
+<summary><b>5.5 Datas</b></summary>
 
 Todas as datas saem no formato `yyyy-MM-dd` ou vazias. Nunca em outro formato.
 
@@ -255,7 +281,10 @@ O tratamento:
 | `19100901` (número) | vazio | sem separadores |
 | `ontem` | vazio | não é data |
 
-### 5.6 Cores
+</details>
+
+<details>
+<summary><b>5.6 Cores</b></summary>
 
 A coluna `Cores` traz as cores separadas por `|`, sem espaços: `preto|branco|vermelho`.
 
@@ -270,7 +299,10 @@ O campo `colors` **tem que ser uma lista**. Qualquer outro formato - string úni
 | `"preto, branco"` | vazio, não é lista |
 | `null` | vazio |
 
-### 5.7 Jogadores fora do formato de lista
+</details>
+
+<details>
+<summary><b>5.7 Jogadores fora do formato de lista</b></summary>
 
 O campo `players` normalmente é uma lista de objetos, mas o script tolera variações:
 
@@ -282,7 +314,10 @@ O campo `players` normalmente é uma lista de objetos, mas o script tolera varia
 | outro tipo, como número ou string | clube é gravado, jogadores ignorados, motivo `players em formato inesperado` |
 | lista com item que não é objeto | os demais itens seguem; o item inválido gera o motivo `jogador em formato inesperado` |
 
-### 5.8 Campos vazios
+</details>
+
+<details>
+<summary><b>5.8 Campos vazios</b></summary>
 
 Qualquer campo ausente, `null` ou `""` vira **campo vazio** no CSV. Não existe valor de preenchimento, nem `N/A`, nem `0`.
 
@@ -294,15 +329,23 @@ Regras de conversão aplicadas na escrita:
 - `NaN`, `Infinity` e `-Infinity` - que o parser do Python aceita, apesar de não serem JSON válido - gravam campo vazio. O mesmo vale para valores que estouram para infinito, como `1e400`.
 - Listas e objetos em campos que deveriam ser simples são gravados como JSON compacto, em vez de derrubar o registro.
 
-### 5.9 Duplicidade
+</details>
+
+<details>
+<summary><b>5.9 Duplicidade</b></summary>
 
 O script **não** verifica duplicidade de `club_id` nem de `player_id`. Registros repetidos passam para os CSVs como vieram.
 
 Foi uma decisão consciente: manter essa checagem exigiria acumular todos os ids vistos em memória, o que quebraria a garantia de consumo constante de RAM em arquivos grandes. A unicidade é responsabilidade do destino, onde uma constraint resolve o problema sem custo de memória.
 
-### 5.10 Campos ignorados
+</details>
+
+<details>
+<summary><b>5.10 Campos ignorados</b></summary>
 
 Campos presentes no JSONL que não estão nas colunas pedidas - como `titles`, `nationality` e `market_value` - são simplesmente ignorados. Sua presença ou ausência não afeta o processamento.
+
+</details>
 
 ---
 
@@ -315,7 +358,8 @@ A distinção central do tratamento de erros é essa:
 - **Problema no dado** - o registro é descartado, contabilizado, e a execução continua.
 - **Problema de ambiente**, como leitura, escrita, disco ou permissão - a execução para, avisa e encerra com código 1.
 
-### 6.1 Problemas de dado: descartar e continuar
+<details>
+<summary><b>6.1 Problemas de dado: descartar e continuar</b></summary>
 
 São tratados por três redes de proteção aninhadas: uma no parse do JSON, uma no processamento do clube e uma no processamento de cada jogador. Um erro em um jogador não derruba o clube; um erro em um clube não derruba o arquivo.
 
@@ -335,19 +379,28 @@ São tratados por três redes de proteção aninhadas: uma no parse do JSON, uma
 
 Todos os motivos aparecem agrupados e contados no resumo final, mesmo sem o `--skipped`.
 
-### 6.2 Encoding
+</details>
+
+<details>
+<summary><b>6.2 Encoding</b></summary>
 
 - A entrada é lida com `encoding="utf-8-sig"` e `errors="replace"`: o BOM é consumido de forma transparente quando existe, e bytes inválidos não levantam exceção - viram o caractere de substituição.
 - A saída também usa `errors="replace"`. Isso resolve um caso real: sequências de escape JSON podem produzir *surrogates* isolados, como `"\ud800"`, que não são codificáveis em UTF-8 e levantariam `UnicodeEncodeError` no meio da escrita. Sem esse tratamento, um caractere desses fazia o registro inteiro ser descartado como erro inesperado - e, quando o caractere estava em um campo que ia para o `skipped.csv`, a própria linha de descarte falhava, deixando o contador inconsistente com o arquivo.
 
-### 6.3 Volume: arquivos grandes
+</details>
+
+<details>
+<summary><b>6.3 Volume: arquivos grandes</b></summary>
 
 - **Leitura em streaming.** `for linha in arquivo` processa uma linha por vez.
 - **Passagem única.** Os dois ou três CSVs são escritos no mesmo laço. Dobrar a quantidade de arquivos de saída não dobra o tempo de leitura.
 - **Memória constante.** Nenhuma estrutura acumula dados entre linhas. O único estado que cresce é o dicionário de contadores, limitado ao número de motivos distintos.
 - **Progresso visível.** Uma linha a cada 10.000 registros lidos, com `flush` imediato, para acompanhar o andamento em execuções longas.
 
-### 6.4 Problemas de ambiente: parar e avisar
+</details>
+
+<details>
+<summary><b>6.4 Problemas de ambiente: parar e avisar</b></summary>
 
 | Situação | Tratamento |
 |---|---|
@@ -361,17 +414,7 @@ Todos os motivos aparecem agrupados e contados no resumo final, mesmo sem o `--s
 
 Nos três últimos casos o resumo com os contadores parciais é impresso, seguido do aviso `EXECUÇÃO INTERROMPIDA POR FALHA DE LEITURA/ESCRITA` e do alerta de que os arquivos estão incompletos. O código de saída é 1, o que permite que um agendador detecte a falha.
 
-### 6.5 Limitações conhecidas
-
-Situações identificadas e deliberadamente não tratadas:
-
-- **Linha única gigantesca.** Se o arquivo não tiver quebras de linha - por exemplo um `.json` com um array inteiro em uma linha só, renomeado para `.jsonl` - a leitura de uma única linha pode esgotar a memória. A validação de extensão reduz o risco, mas não elimina.
-- **Interrupção pelo teclado.** `Ctrl+C` encerra sem imprimir o resumo parcial.
-- **Saída redirecionada.** Um `| head` no comando pode fazer o `print` de progresso falhar. Quando a saída é redirecionada, o Python usa o encoding da região (cp1252 no Windows pt-BR), que cobre toda a acentuação do português; o risco fica restrito a caminhos de arquivo com caracteres fora dessa tabela.
-- **Código de saída quando tudo é descartado.** Um arquivo no formato errado, cujas linhas sejam todas inválidas, gera CSVs apenas com cabeçalho e ainda assim encerra com código 0.
-- **Injeção de fórmula no Excel.** Um valor de texto começando com `=`, `+`, `-` ou `@` é interpretado como fórmula ao abrir o CSV no Excel. Os valores são gravados literalmente, sem prefixo de proteção.
-
----
+</details>
 
 ## 7. Estrutura dos arquivos
 
