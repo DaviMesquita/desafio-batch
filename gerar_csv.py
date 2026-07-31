@@ -6,8 +6,8 @@ Uso:
     python gerar_csv.py --entrada outro_arquivo.jsonl
     python gerar_csv.py --skipped
 
-Somente biblioteca padrao. O arquivo de entrada e lido linha a linha (streaming)
-e os arquivos de saida sao escritos simultaneamente, em uma unica passagem.
+Somente biblioteca padrão. O arquivo de entrada é lido linha a linha (streaming)
+e os arquivos de saída são escritos simultaneamente, em uma única passagem.
 """
 
 import argparse
@@ -33,7 +33,7 @@ CAMPEONATOS_ACEITOS = {"SERIEA": "SERIE A", "SERIEB": "SERIE B"}
 
 INTERVALO_PROGRESSO = 10000
 
-# (cabecalho do csv, chave no jsonl)
+# (cabeçalho do csv, chave no jsonl)
 COLUNAS_CLUBS = [
     ("Id do Clube", "club_id"),
     ("Nome", "name"),
@@ -64,7 +64,7 @@ COLUNAS_SKIPPED = ["Linha do JSONL", "Motivo", "Detalhe"]
 CAMPOS_DATA = {"founding_date", "debut_date"}
 
 
-# ---------------------------------------------------------------- normalizacao
+# --------------------------------------------------------------- normalização
 
 
 def texto(valor):
@@ -99,9 +99,9 @@ def normalizar_campeonato(valor):
 
 
 def classificar_campeonato(valor):
-    """Devolve 'SERIE A' / 'SERIE B' ou vazio quando nao e uma serie aceita.
+    """Devolve 'SERIE A' / 'SERIE B' ou vazio quando não é uma série aceita.
 
-    Usa endswith para aceitar prefixos do tipo 'Campeonato Brasileiro Serie A'.
+    Usa endswith para aceitar prefixos do tipo 'Campeonato Brasileiro Série A'.
     """
     normalizado = normalizar_campeonato(valor)
     if not normalizado:
@@ -113,13 +113,13 @@ def classificar_campeonato(valor):
 
 
 def normalizar_data(valor):
-    """Devolve yyyy-MM-dd ou string vazia quando nao for uma data valida.
+    """Devolve yyyy-MM-dd ou string vazia quando não for uma data válida.
 
-    Aceita separadores - e /, formato brasileiro dd/mm/yyyy, formato iso
-    yyyy-mm-dd e datahora (com ou sem zona), da qual so a data e usada.
-    Ambiguidade: primeiro bloco com 4 digitos -> yyyy-mm-dd; ultimo bloco com
-    4 digitos -> dd-mm-yyyy, com fallback para mm-dd-yyyy quando o mes passa
-    de 12 e o dia cabe em mes (ex.: 12/25/2020).
+    Aceita separadores - e /, formato brasileiro dd/mm/yyyy, formato ISO
+    yyyy-mm-dd e datahora (com ou sem zona), da qual só a data é usada.
+    Ambiguidade: primeiro bloco com 4 dígitos -> yyyy-mm-dd; último bloco com
+    4 dígitos -> dd-mm-yyyy, com fallback para mm-dd-yyyy quando o mês passa
+    de 12 e o dia cabe em mês (ex.: 12/25/2020).
     """
     bruto = texto(valor)
     if not bruto:
@@ -154,7 +154,7 @@ def normalizar_data(valor):
 
 
 def normalizar_cores(valor):
-    """Cores separadas por |. Se nao vier em lista, o campo fica vazio."""
+    """Cores separadas por |. Se não vier em lista, o campo fica vazio."""
     if not isinstance(valor, list):
         return ""
     cores = [texto(item) for item in valor]
@@ -162,7 +162,7 @@ def normalizar_cores(valor):
 
 
 def como_lista_de_jogadores(valor):
-    """players pode vir como lista, como objeto unico ou ausente.
+    """players pode vir como lista, como objeto único ou ausente.
 
     Devolve (lista_de_jogadores, formato_inesperado).
     """
@@ -176,7 +176,7 @@ def como_lista_de_jogadores(valor):
 
 
 def valor_da_coluna(objeto, chave, extra=None):
-    """Le uma chave do objeto aplicando a normalizacao adequada."""
+    """Lê uma chave do objeto aplicando a normalização adequada."""
     if extra and chave in extra:
         return extra[chave]
     bruto = objeto.get(chave)
@@ -187,7 +187,7 @@ def valor_da_coluna(objeto, chave, extra=None):
     return texto(bruto)
 
 
-# ------------------------------------------------------------------- execucao
+# ------------------------------------------------------------------- execução
 
 
 def resolver_entrada(argumento):
@@ -202,20 +202,20 @@ def resolver_entrada(argumento):
 
 
 def validar_extensao(caminho):
-    """Só .jsonl e aceito; qualquer outro formato encerra com falha."""
+    """Só .jsonl é aceito; qualquer outro formato encerra com falha."""
     if os.path.splitext(caminho)[1].lower() != EXTENSAO_EXIGIDA:
-        sys.stderr.write("ERRO: o arquivo de entrada '{0}' nao e {1}; a entrada "
+        sys.stderr.write("ERRO: o arquivo de entrada '{0}' não é {1}; a entrada "
                          "precisa ser um arquivo JSON Lines.\n".format(
                              caminho, EXTENSAO_EXIGIDA))
         sys.exit(1)
 
 
 def abrir_entrada(caminho):
-    """Primeira validacao: sem arquivo legivel o script encerra com falha."""
+    """Primeira validação: sem arquivo legível o script encerra com falha."""
     try:
         return open(caminho, "r", encoding="utf-8-sig", errors="replace")
     except OSError as erro:
-        sys.stderr.write("ERRO: nao foi possivel abrir o arquivo de entrada "
+        sys.stderr.write("ERRO: não foi possível abrir o arquivo de entrada "
                          "'{0}': {1}\n".format(caminho, erro))
         sys.exit(1)
 
@@ -223,8 +223,8 @@ def abrir_entrada(caminho):
 def verificar_saidas_gravaveis(caminhos):
     """Devolve uma mensagem de erro se algum csv existente estiver travado.
 
-    Evita descobrir no meio do processamento que o clubs.csv esta aberto no
-    Excel. Abre em modo 'a' para nao truncar nada durante o teste.
+    Evita descobrir no meio do processamento que o clubs.csv está aberto no
+    Excel. Abre em modo 'a' para não truncar nada durante o teste.
     """
     for caminho in caminhos:
         if not os.path.exists(caminho):
@@ -232,7 +232,7 @@ def verificar_saidas_gravaveis(caminhos):
         try:
             open(caminho, "a").close()
         except OSError as erro:
-            return ("ERRO: o arquivo de saida '{0}' esta em uso ou sem permissao "
+            return ("ERRO: o arquivo de saída '{0}' está em uso ou sem permissão "
                     "de escrita ({1}).\nFeche o arquivo (Excel, editor) e rode "
                     "novamente.\n".format(caminho, erro))
     return None
@@ -241,8 +241,8 @@ def verificar_saidas_gravaveis(caminhos):
 def fechar_arquivos(*arquivos):
     """Fecha todos os arquivos e devolve o primeiro erro encontrado.
 
-    O close() faz o flush final: se o disco encheu, e aqui que o erro aparece,
-    entao ele nao pode ser engolido nem impedir o fechamento dos demais.
+    O close() faz o flush final: se o disco encheu, é aqui que o erro aparece,
+    então ele não pode ser engolido nem impedir o fechamento dos demais.
     """
     primeiro_erro = None
     for arquivo in arquivos:
@@ -258,7 +258,7 @@ def fechar_arquivos(*arquivos):
 
 def novo_writer(caminho, cabecalho):
     arquivo = open(caminho, "w", encoding="utf-8-sig", errors="replace", newline="")
-    # QUOTE_MINIMAL + quotechar '"' + doublequote = escape no padrao RFC 4180
+    # QUOTE_MINIMAL + quotechar '"' + doublequote = escape no padrão RFC 4180
     writer = csv.writer(arquivo, delimiter=",", quotechar='"',
                         quoting=csv.QUOTE_MINIMAL, doublequote=True,
                         lineterminator="\r\n")
@@ -267,7 +267,7 @@ def novo_writer(caminho, cabecalho):
 
 
 def processar(entrada, writer_clubs, writer_players, writer_skipped):
-    """Passagem unica pelo jsonl escrevendo os csvs em paralelo."""
+    """Passagem única pelo jsonl escrevendo os csvs em paralelo."""
     total_linhas = 0
     clubes_escritos = 0
     jogadores_escritos = 0
@@ -275,14 +275,14 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
     erro_fatal = None
 
     def registrar_skip(numero_linha, motivo, detalhe=""):
-        # o motivo e sempre curto e fixo para agrupar no resumo;
-        # o texto variavel (mensagem de erro, valor do campo) vai em detalhe.
+        # o motivo é sempre curto e fixo para agrupar no resumo;
+        # o texto variável (mensagem de erro, valor do campo) vai em detalhe.
         motivos[motivo] = motivos.get(motivo, 0) + 1
         if writer_skipped is not None:
             writer_skipped.writerow([numero_linha, motivo, detalhe])
 
-    # o for tambem fica dentro do try: falha de leitura no meio do arquivo
-    # (rede caindo, disco com defeito) precisa abortar, nao passar batido.
+    # o for também fica dentro do try: falha de leitura no meio do arquivo
+    # (rede caindo, disco com defeito) precisa abortar, não passar batido.
     try:
         for linha in entrada:
             total_linhas += 1
@@ -292,23 +292,23 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
             conteudo = linha.strip()
 
             if not conteudo:
-                continue  # linha vazia e ignorada silenciosamente
+                continue  # linha vazia é ignorada silenciosamente
 
             try:
                 clube = json.loads(conteudo, parse_constant=constante_json_para_nulo)
-            except Exception as erro:  # json invalido nao interrompe o processo
-                registrar_skip(total_linhas, "json invalido", str(erro))
+            except Exception as erro:  # json inválido não interrompe o processo
+                registrar_skip(total_linhas, "json inválido", str(erro))
                 continue
 
             try:
                 if not isinstance(clube, dict):
-                    registrar_skip(total_linhas, "linha nao e um objeto json",
+                    registrar_skip(total_linhas, "linha não é um objeto json",
                                    type(clube).__name__)
                     continue
 
                 campeonato = classificar_campeonato(clube.get("championship"))
                 if not campeonato:
-                    registrar_skip(total_linhas, "championship invalido",
+                    registrar_skip(total_linhas, "championship inválido",
                                    texto(clube.get("championship")))
                     continue
 
@@ -349,20 +349,20 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
                         )
                         jogadores_escritos += 1
                     except OSError:
-                        raise  # falha de escrita nao vira skip
+                        raise  # falha de escrita não vira skip
                     except Exception as erro:
                         registrar_skip(total_linhas, "erro inesperado no jogador",
                                        str(erro))
 
             except OSError:
-                raise  # falha de escrita nao vira skip
-            except Exception as erro:  # rede de seguranca: nada derruba o loop
+                raise  # falha de escrita não vira skip
+            except Exception as erro:  # rede de segurança: nada derruba o loop
                 registrar_skip(total_linhas, "erro inesperado no clube", str(erro))
                 continue
 
     except OSError as erro:
         # disco cheio, arquivo removido, rede caindo: para tudo e sinaliza,
-        # porque um csv truncado com exit 0 e pior do que uma falha explicita.
+        # porque um csv truncado com exit 0 é pior do que uma falha explícita.
         erro_fatal = erro
 
     return total_linhas, clubes_escritos, jogadores_escritos, motivos, erro_fatal
@@ -387,10 +387,10 @@ def imprimir_resumo(caminho_entrada, gerou_skipped, total_linhas,
     if falha is not None:
         sys.stdout.flush()
         sys.stderr.write(
-            "\n*** EXECUCAO INTERROMPIDA POR FALHA DE LEITURA/ESCRITA ***\n"
+            "\n*** EXECUÇÃO INTERROMPIDA POR FALHA DE LEITURA/ESCRITA ***\n"
             "{0}\n"
-            "ATENCAO: os arquivos de saida estao INCOMPLETOS; os numeros acima\n"
-            "referem-se apenas ao que foi processado ate a interrupcao.\n".format(falha))
+            "ATENÇÃO: os arquivos de saída estão INCOMPLETOS; os números acima\n"
+            "referem-se apenas ao que foi processado até a interrupção.\n".format(falha))
 
 
 def main(argv=None):
@@ -398,20 +398,20 @@ def main(argv=None):
         description="Gera clubs.csv e players.csv a partir de um jsonl de clubes.")
     parser.add_argument(
         "--entrada", default=None,
-        help="arquivo jsonl de entrada (padrao: {0} no diretorio do script)".format(
+        help="arquivo jsonl de entrada (padrão: {0} no diretório do script)".format(
             ENTRADA_PADRAO))
     parser.add_argument(
         "--skipped", action="store_true",
-        help="tambem gera skipped.csv com cada linha ignorada e o motivo")
+        help="também gera skipped.csv com cada linha ignorada e o motivo")
     args = parser.parse_args(argv)
 
     caminho_entrada = resolver_entrada(args.entrada)
 
-    # validacao numero 1: entrada precisa ser um .jsonl legivel
+    # validação número 1: entrada precisa ser um .jsonl legível
     validar_extensao(caminho_entrada)
     entrada = abrir_entrada(caminho_entrada)
 
-    # validacao numero 2: nenhum csv de saida pode estar travado
+    # validação número 2: nenhum csv de saída pode estar travado
     saidas = [ARQUIVO_CLUBS, ARQUIVO_PLAYERS]
     if args.skipped:
         saidas.append(ARQUIVO_SKIPPED)
@@ -434,15 +434,15 @@ def main(argv=None):
                 ARQUIVO_SKIPPED, COLUNAS_SKIPPED)
 
         resultado = processar(entrada, writer_clubs, writer_players, writer_skipped)
-    except OSError as erro:  # falha ao criar/abrir os csvs de saida
+    except OSError as erro:  # falha ao criar/abrir os csvs de saída
         fechar_arquivos(entrada, arquivo_clubs, arquivo_players, arquivo_skipped)
-        sys.stderr.write("ERRO: falha ao gravar os arquivos de saida: "
+        sys.stderr.write("ERRO: falha ao gravar os arquivos de saída: "
                          "{0}\n".format(erro))
         sys.exit(1)
 
-    # o close() faz o flush final; um erro aqui tambem significa csv incompleto
+    # o close() faz o flush final; um erro aqui também significa csv incompleto
     erro_ao_fechar = fechar_arquivos(entrada, arquivo_clubs, arquivo_players,
-                                     arquivo_skipped)
+                                    arquivo_skipped)
 
     total_linhas, clubes, jogadores, motivos, erro_fatal = resultado
     falha = erro_fatal or erro_ao_fechar
