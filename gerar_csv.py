@@ -30,7 +30,6 @@ ARQUIVO_SKIPPED = os.path.join(DIRETORIO_SCRIPT, "skipped.csv")
 CAMPEONATOS_ACEITOS = {"SERIEA": "SERIE A", "SERIEB": "SERIE B"}
 
 INTERVALO_PROGRESSO = 10000
-LIMITE_CONTEUDO_SKIPPED = 2000
 
 # (cabecalho do csv, chave no jsonl)
 COLUNAS_CLUBS = [
@@ -58,7 +57,7 @@ COLUNAS_PLAYERS = [
     ("Número da Camisa", "shirt_number"),
 ]
 
-COLUNAS_SKIPPED = ["Linha do JSONL", "Motivo", "Detalhe", "Conteudo"]
+COLUNAS_SKIPPED = ["Linha do JSONL", "Motivo", "Detalhe"]
 
 CAMPOS_DATA = {"founding_date", "debut_date"}
 
@@ -219,17 +218,13 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
     clubes_escritos = 0
     jogadores_escritos = 0
     motivos = {}
-    club_ids_vistos = set()
-    player_ids_vistos = set()
 
-    def registrar_skip(numero_linha, motivo, conteudo, detalhe=""):
+    def registrar_skip(numero_linha, motivo, detalhe=""):
         # o motivo e sempre curto e fixo para agrupar no resumo;
-        # o texto variavel (mensagem de erro, id) vai em detalhe.
+        # o texto variavel (mensagem de erro, valor do campo) vai em detalhe.
         motivos[motivo] = motivos.get(motivo, 0) + 1
         if writer_skipped is not None:
-            if len(conteudo) > LIMITE_CONTEUDO_SKIPPED:
-                conteudo = conteudo[:LIMITE_CONTEUDO_SKIPPED] + "...[truncado]"
-            writer_skipped.writerow([numero_linha, motivo, detalhe, conteudo])
+            writer_skipped.writerow([numero_linha, motivo, detalhe])
 
     for linha in entrada:
         total_linhas += 1
@@ -244,30 +239,25 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
         try:
             clube = json.loads(conteudo)
         except Exception as erro:  # json invalido nao interrompe o processo
-            registrar_skip(total_linhas, "json invalido", conteudo, str(erro))
+            registrar_skip(total_linhas, "json invalido", str(erro))
             continue
 
         try:
             if not isinstance(clube, dict):
-                registrar_skip(total_linhas, "linha nao e um objeto json", conteudo,
+                registrar_skip(total_linhas, "linha nao e um objeto json",
                                type(clube).__name__)
                 continue
 
             campeonato = classificar_campeonato(clube.get("championship"))
             if not campeonato:
-                registrar_skip(total_linhas, "championship invalido", conteudo,
+                registrar_skip(total_linhas, "championship invalido",
                                texto(clube.get("championship")))
                 continue
 
             club_id = texto(clube.get("club_id"))
             if not club_id:
-                registrar_skip(total_linhas, "club_id ausente", conteudo)
+                registrar_skip(total_linhas, "club_id ausente")
                 continue
-
-            if club_id in club_ids_vistos:
-                registrar_skip(total_linhas, "club_id duplicado", conteudo, club_id)
-                continue
-            club_ids_vistos.add(club_id)
 
             extra_clube = {"club_id": club_id, "championship": campeonato}
             writer_clubs.writerow(
@@ -279,26 +269,20 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
             jogadores, formato_inesperado = como_lista_de_jogadores(clube.get("players"))
             if formato_inesperado:
                 registrar_skip(total_linhas, "players em formato inesperado",
-                               conteudo, "clube escrito, jogadores ignorados")
+                               "club_id={0} (clube escrito, jogadores ignorados)".format(club_id))
 
             for jogador in jogadores:
                 try:
                     if not isinstance(jogador, dict):
                         registrar_skip(total_linhas, "jogador em formato inesperado",
-                                       conteudo, texto(jogador)[:200])
+                                       "club_id={0}".format(club_id))
                         continue
 
                     player_id = texto(jogador.get("player_id"))
                     if not player_id:
-                        registrar_skip(total_linhas, "player_id ausente", conteudo,
+                        registrar_skip(total_linhas, "player_id ausente",
                                        "club_id={0}".format(club_id))
                         continue
-
-                    if player_id in player_ids_vistos:
-                        registrar_skip(total_linhas, "player_id duplicado", conteudo,
-                                       player_id)
-                        continue
-                    player_ids_vistos.add(player_id)
 
                     writer_players.writerow(
                         [valor_da_coluna(jogador, chave,
@@ -308,11 +292,10 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
                     jogadores_escritos += 1
                 except Exception as erro:
                     registrar_skip(total_linhas, "erro inesperado no jogador",
-                                   conteudo, str(erro))
+                                   str(erro))
 
         except Exception as erro:  # rede de seguranca: nada derruba o loop
-            registrar_skip(total_linhas, "erro inesperado no clube", conteudo,
-                           str(erro))
+            registrar_skip(total_linhas, "erro inesperado no clube", str(erro))
             continue
 
     return total_linhas, clubes_escritos, jogadores_escritos, motivos
