@@ -13,6 +13,7 @@ e os arquivos de saida sao escritos simultaneamente, em uma unica passagem.
 import argparse
 import csv
 import json
+import math
 import os
 import re
 import sys
@@ -21,6 +22,7 @@ from datetime import date
 
 DIRETORIO_SCRIPT = os.path.dirname(os.path.abspath(__file__))
 ENTRADA_PADRAO = "sample_clubes.jsonl"
+EXTENSAO_EXIGIDA = ".jsonl"
 
 ARQUIVO_CLUBS = os.path.join(DIRETORIO_SCRIPT, "clubs.csv")
 ARQUIVO_PLAYERS = os.path.join(DIRETORIO_SCRIPT, "players.csv")
@@ -71,12 +73,19 @@ def texto(valor):
         return ""
     if isinstance(valor, bool):
         return "true" if valor else "false"
-    if isinstance(valor, float) and valor.is_integer():
-        # evita 10.0 no lugar de 10
-        return str(int(valor))
+    if isinstance(valor, float):
+        if not math.isfinite(valor):
+            return ""  # NaN / inf (inclusive por overflow, ex.: 1e400) viram vazio
+        if valor.is_integer():
+            return str(int(valor))  # evita 10.0 no lugar de 10
     if isinstance(valor, (dict, list, tuple)):
         return json.dumps(valor, ensure_ascii=False)
     return str(valor).strip()
+
+
+def constante_json_para_nulo(_nome):
+    """NaN / Infinity / -Infinity no json viram nulo (campo vazio no csv)."""
+    return None
 
 
 def normalizar_campeonato(valor):
@@ -192,6 +201,15 @@ def resolver_entrada(argumento):
     return argumento
 
 
+def validar_extensao(caminho):
+    """Só .jsonl e aceito; qualquer outro formato encerra com falha."""
+    if os.path.splitext(caminho)[1].lower() != EXTENSAO_EXIGIDA:
+        sys.stderr.write("ERRO: o arquivo de entrada '{0}' nao e {1}; a entrada "
+                         "precisa ser um arquivo JSON Lines.\n".format(
+                             caminho, EXTENSAO_EXIGIDA))
+        sys.exit(1)
+
+
 def abrir_entrada(caminho):
     """Primeira validacao: sem arquivo legivel o script encerra com falha."""
     try:
@@ -202,8 +220,44 @@ def abrir_entrada(caminho):
         sys.exit(1)
 
 
+def verificar_saidas_gravaveis(caminhos):
+    """Devolve uma mensagem de erro se algum csv existente estiver travado.
+
+    Evita descobrir no meio do processamento que o clubs.csv esta aberto no
+    Excel. Abre em modo 'a' para nao truncar nada durante o teste.
+    """
+    for caminho in caminhos:
+        if not os.path.exists(caminho):
+            continue
+        try:
+            open(caminho, "a").close()
+        except OSError as erro:
+            return ("ERRO: o arquivo de saida '{0}' esta em uso ou sem permissao "
+                    "de escrita ({1}).\nFeche o arquivo (Excel, editor) e rode "
+                    "novamente.\n".format(caminho, erro))
+    return None
+
+
+def fechar_arquivos(*arquivos):
+    """Fecha todos os arquivos e devolve o primeiro erro encontrado.
+
+    O close() faz o flush final: se o disco encheu, e aqui que o erro aparece,
+    entao ele nao pode ser engolido nem impedir o fechamento dos demais.
+    """
+    primeiro_erro = None
+    for arquivo in arquivos:
+        if arquivo is None:
+            continue
+        try:
+            arquivo.close()
+        except OSError as erro:
+            if primeiro_erro is None:
+                primeiro_erro = erro
+    return primeiro_erro
+
+
 def novo_writer(caminho, cabecalho):
-    arquivo = open(caminho, "w", encoding="utf-8-sig", newline="")
+    arquivo = open(caminho, "w", encoding="utf-8-sig", errors="replace", newline="")
     # QUOTE_MINIMAL + quotechar '"' + doublequote = escape no padrao RFC 4180
     writer = csv.writer(arquivo, delimiter=",", quotechar='"',
                         quoting=csv.QUOTE_MINIMAL, doublequote=True,
@@ -218,6 +272,7 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
     clubes_escritos = 0
     jogadores_escritos = 0
     motivos = {}
+    erro_fatal = None
 
     def registrar_skip(numero_linha, motivo, detalhe=""):
         # o motivo e sempre curto e fixo para agrupar no resumo;
@@ -226,83 +281,95 @@ def processar(entrada, writer_clubs, writer_players, writer_skipped):
         if writer_skipped is not None:
             writer_skipped.writerow([numero_linha, motivo, detalhe])
 
-    for linha in entrada:
-        total_linhas += 1
-        if total_linhas % INTERVALO_PROGRESSO == 0:
-            print("... {0} linhas lidas".format(total_linhas), flush=True)
+    # o for tambem fica dentro do try: falha de leitura no meio do arquivo
+    # (rede caindo, disco com defeito) precisa abortar, nao passar batido.
+    try:
+        for linha in entrada:
+            total_linhas += 1
+            if total_linhas % INTERVALO_PROGRESSO == 0:
+                print("... {0} linhas lidas".format(total_linhas), flush=True)
 
-        conteudo = linha.strip()
+            conteudo = linha.strip()
 
-        if not conteudo:
-            continue  # linha vazia e ignorada silenciosamente
+            if not conteudo:
+                continue  # linha vazia e ignorada silenciosamente
 
-        try:
-            clube = json.loads(conteudo)
-        except Exception as erro:  # json invalido nao interrompe o processo
-            registrar_skip(total_linhas, "json invalido", str(erro))
-            continue
-
-        try:
-            if not isinstance(clube, dict):
-                registrar_skip(total_linhas, "linha nao e um objeto json",
-                               type(clube).__name__)
+            try:
+                clube = json.loads(conteudo, parse_constant=constante_json_para_nulo)
+            except Exception as erro:  # json invalido nao interrompe o processo
+                registrar_skip(total_linhas, "json invalido", str(erro))
                 continue
 
-            campeonato = classificar_campeonato(clube.get("championship"))
-            if not campeonato:
-                registrar_skip(total_linhas, "championship invalido",
-                               texto(clube.get("championship")))
+            try:
+                if not isinstance(clube, dict):
+                    registrar_skip(total_linhas, "linha nao e um objeto json",
+                                   type(clube).__name__)
+                    continue
+
+                campeonato = classificar_campeonato(clube.get("championship"))
+                if not campeonato:
+                    registrar_skip(total_linhas, "championship invalido",
+                                   texto(clube.get("championship")))
+                    continue
+
+                club_id = texto(clube.get("club_id"))
+                if not club_id:
+                    registrar_skip(total_linhas, "club_id ausente")
+                    continue
+
+                extra_clube = {"club_id": club_id, "championship": campeonato}
+                writer_clubs.writerow(
+                    [valor_da_coluna(clube, chave, extra_clube)
+                     for _, chave in COLUNAS_CLUBS]
+                )
+                clubes_escritos += 1
+
+                jogadores, formato_inesperado = como_lista_de_jogadores(clube.get("players"))
+                if formato_inesperado:
+                    registrar_skip(total_linhas, "players em formato inesperado",
+                                   "club_id={0} (clube escrito, jogadores ignorados)".format(club_id))
+
+                for jogador in jogadores:
+                    try:
+                        if not isinstance(jogador, dict):
+                            registrar_skip(total_linhas, "jogador em formato inesperado",
+                                           "club_id={0}".format(club_id))
+                            continue
+
+                        player_id = texto(jogador.get("player_id"))
+                        if not player_id:
+                            registrar_skip(total_linhas, "player_id ausente",
+                                           "club_id={0}".format(club_id))
+                            continue
+
+                        writer_players.writerow(
+                            [valor_da_coluna(jogador, chave,
+                                             {"club_id": club_id, "player_id": player_id})
+                             for _, chave in COLUNAS_PLAYERS]
+                        )
+                        jogadores_escritos += 1
+                    except OSError:
+                        raise  # falha de escrita nao vira skip
+                    except Exception as erro:
+                        registrar_skip(total_linhas, "erro inesperado no jogador",
+                                       str(erro))
+
+            except OSError:
+                raise  # falha de escrita nao vira skip
+            except Exception as erro:  # rede de seguranca: nada derruba o loop
+                registrar_skip(total_linhas, "erro inesperado no clube", str(erro))
                 continue
 
-            club_id = texto(clube.get("club_id"))
-            if not club_id:
-                registrar_skip(total_linhas, "club_id ausente")
-                continue
+    except OSError as erro:
+        # disco cheio, arquivo removido, rede caindo: para tudo e sinaliza,
+        # porque um csv truncado com exit 0 e pior do que uma falha explicita.
+        erro_fatal = erro
 
-            extra_clube = {"club_id": club_id, "championship": campeonato}
-            writer_clubs.writerow(
-                [valor_da_coluna(clube, chave, extra_clube)
-                 for _, chave in COLUNAS_CLUBS]
-            )
-            clubes_escritos += 1
-
-            jogadores, formato_inesperado = como_lista_de_jogadores(clube.get("players"))
-            if formato_inesperado:
-                registrar_skip(total_linhas, "players em formato inesperado",
-                               "club_id={0} (clube escrito, jogadores ignorados)".format(club_id))
-
-            for jogador in jogadores:
-                try:
-                    if not isinstance(jogador, dict):
-                        registrar_skip(total_linhas, "jogador em formato inesperado",
-                                       "club_id={0}".format(club_id))
-                        continue
-
-                    player_id = texto(jogador.get("player_id"))
-                    if not player_id:
-                        registrar_skip(total_linhas, "player_id ausente",
-                                       "club_id={0}".format(club_id))
-                        continue
-
-                    writer_players.writerow(
-                        [valor_da_coluna(jogador, chave,
-                                         {"club_id": club_id, "player_id": player_id})
-                         for _, chave in COLUNAS_PLAYERS]
-                    )
-                    jogadores_escritos += 1
-                except Exception as erro:
-                    registrar_skip(total_linhas, "erro inesperado no jogador",
-                                   str(erro))
-
-        except Exception as erro:  # rede de seguranca: nada derruba o loop
-            registrar_skip(total_linhas, "erro inesperado no clube", str(erro))
-            continue
-
-    return total_linhas, clubes_escritos, jogadores_escritos, motivos
+    return total_linhas, clubes_escritos, jogadores_escritos, motivos, erro_fatal
 
 
 def imprimir_resumo(caminho_entrada, gerou_skipped, total_linhas,
-                    clubes_escritos, jogadores_escritos, motivos):
+                    clubes_escritos, jogadores_escritos, motivos, falha=None):
     ignorados = sum(motivos.values())
     print("")
     print("=" * 52)
@@ -317,6 +384,13 @@ def imprimir_resumo(caminho_entrada, gerou_skipped, total_linhas,
     if not gerou_skipped and ignorados:
         print("    (use --skipped para gerar o detalhamento linha a linha)")
     print("=" * 52)
+    if falha is not None:
+        sys.stdout.flush()
+        sys.stderr.write(
+            "\n*** EXECUCAO INTERROMPIDA POR FALHA DE LEITURA/ESCRITA ***\n"
+            "{0}\n"
+            "ATENCAO: os arquivos de saida estao INCOMPLETOS; os numeros acima\n"
+            "referem-se apenas ao que foi processado ate a interrupcao.\n".format(falha))
 
 
 def main(argv=None):
@@ -333,8 +407,19 @@ def main(argv=None):
 
     caminho_entrada = resolver_entrada(args.entrada)
 
-    # validacao numero 1: entrada legivel
+    # validacao numero 1: entrada precisa ser um .jsonl legivel
+    validar_extensao(caminho_entrada)
     entrada = abrir_entrada(caminho_entrada)
+
+    # validacao numero 2: nenhum csv de saida pode estar travado
+    saidas = [ARQUIVO_CLUBS, ARQUIVO_PLAYERS]
+    if args.skipped:
+        saidas.append(ARQUIVO_SKIPPED)
+    impedimento = verificar_saidas_gravaveis(saidas)
+    if impedimento:
+        entrada.close()
+        sys.stderr.write(impedimento)
+        sys.exit(1)
 
     arquivo_clubs = arquivo_players = arquivo_skipped = None
     try:
@@ -349,13 +434,21 @@ def main(argv=None):
                 ARQUIVO_SKIPPED, COLUNAS_SKIPPED)
 
         resultado = processar(entrada, writer_clubs, writer_players, writer_skipped)
-    finally:
-        for arquivo in (entrada, arquivo_clubs, arquivo_players, arquivo_skipped):
-            if arquivo is not None:
-                arquivo.close()
+    except OSError as erro:  # falha ao criar/abrir os csvs de saida
+        fechar_arquivos(entrada, arquivo_clubs, arquivo_players, arquivo_skipped)
+        sys.stderr.write("ERRO: falha ao gravar os arquivos de saida: "
+                         "{0}\n".format(erro))
+        sys.exit(1)
 
-    imprimir_resumo(caminho_entrada, args.skipped, *resultado)
-    return 0
+    # o close() faz o flush final; um erro aqui tambem significa csv incompleto
+    erro_ao_fechar = fechar_arquivos(entrada, arquivo_clubs, arquivo_players,
+                                     arquivo_skipped)
+
+    total_linhas, clubes, jogadores, motivos, erro_fatal = resultado
+    falha = erro_fatal or erro_ao_fechar
+    imprimir_resumo(caminho_entrada, args.skipped, total_linhas, clubes,
+                    jogadores, motivos, falha)
+    return 1 if falha else 0
 
 
 if __name__ == "__main__":
